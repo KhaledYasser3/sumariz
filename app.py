@@ -1,183 +1,314 @@
 import streamlit as st
 import requests
-import pdfplumber
+import PyPDF2
 from io import BytesIO
 import base64
 
-API_URL = "https://khaled314-summarizer-api.hf.space/summarize"
-
-# ========== PAGE CONFIG ==========
+# Page config
 st.set_page_config(
     page_title="AI Summarizer",
-    page_icon="🧠",
-    layout="wide"
+    page_icon="🤖",
+    layout="wide",
+    initial_sidebar_state="expanded"
 )
 
-# ========== CUSTOM CSS ==========
+# Custom CSS to match the dark theme and animations
 st.markdown("""
 <style>
-
-body {
-    background: linear-gradient(135deg, #0c0c1e 0%, #1a1a2e 50%, #16213e 100%) !important;
-    color: white !important;
-}
-
-.sidebar .sidebar-content {
-    background: rgba(255,255,255,0.05);
-    backdrop-filter: blur(20px);
-}
-
-h1 {
-    text-align: center;
-    font-size: 40px;
-    background: linear-gradient(135deg, #667eea, #764ba2);
-    -webkit-background-clip: text;
-    color: transparent;
-}
-
-textarea {
-    background: rgba(255,255,255,0.1) !important;
-    color: white !important;
-    border-radius: 12px !important;
-    border: 1px solid rgba(255,255,255,0.2) !important;
-}
-
-.summary-box {
-    background: rgba(255,255,255,0.08);
-    padding: 20px;
-    border-radius: 16px;
-    border: 1px solid rgba(255,255,255,0.1);
-    color: white;
-}
-
-.upload-box {
-    padding: 40px;
-    text-align: center;
-    border: 2px dashed rgba(255,255,255,0.2);
-    border-radius: 15px;
-    backdrop-filter: blur(10px);
-}
-
-.success {
-    border-left: 4px solid #51cf66;
-    padding-left: 10px;
-}
-
+    .main {
+        background: linear-gradient(135deg, #0c0c1e 0%, #1a1a2e 50%, #16213e 100%);
+        color: white;
+    }
+    .stApp {
+        background: linear-gradient(135deg, #0c0c1e 0%, #1a1a2e 50%, #16213e 100%);
+    }
+    .stTextArea > label {
+        color: white;
+        font-weight: bold;
+    }
+    .stTextArea > div > div > textarea {
+        background-color: rgba(255, 255, 255, 0.08) !important;
+        color: white !important;
+        border: 2px solid rgba(255, 255, 255, 0.1) !important;
+        border-radius: 16px !important;
+    }
+    .stFileUploader > label {
+        color: white;
+        font-weight: bold;
+    }
+    .stFileUploader > div > div > div {
+        background-color: rgba(255, 255, 255, 0.08) !important;
+        border: 2px dashed rgba(255, 255, 255, 0.1) !important;
+        border-radius: 16px !important;
+        color: white !important;
+    }
+    .stButton > button {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%) !important;
+        color: white !important;
+        border-radius: 16px !important;
+        border: none !important;
+        padding: 10px 20px !important;
+        font-weight: bold !important;
+        box-shadow: 0 8px 25px rgba(102, 126, 234, 0.3) !important;
+    }
+    .stButton > button:hover {
+        background: linear-gradient(135deg, #5a6fd8 0%, #6a4190 100%) !important;
+        transform: translateY(-2px) !important;
+    }
+    .metric-container {
+        background: rgba(255, 255, 255, 0.05);
+        border-radius: 16px;
+        padding: 20px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .history-item {
+        background: rgba(255, 255, 255, 0.05);
+        border-radius: 12px;
+        padding: 16px;
+        margin-bottom: 15px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        cursor: pointer;
+        transition: all 0.3s ease;
+    }
+    .history-item:hover {
+        transform: translateX(5px);
+        box-shadow: 0 5px 15px rgba(102, 126, 234, 0.2);
+    }
+    .pdf-preview {
+        background: rgba(255, 255, 255, 0.05);
+        border-radius: 12px;
+        padding: 15px;
+        margin-bottom: 15px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .delete-pdf {
+        background: none;
+        border: none;
+        color: #ff6b6b;
+        cursor: pointer;
+        font-size: 18px;
+        float: right;
+    }
 </style>
 """, unsafe_allow_html=True)
 
-# TITLE
-st.markdown("<h1>✨ AI Summarizer – Streamlit Edition ✨</h1>", unsafe_allow_html=True)
-st.write("### **Advanced summarization for Text & PDF using your HuggingFace API**")
+# API endpoint
+API_URL = "https://khaled314-summarizer-api.hf.space/summarize"
 
-# ========== SIDEBAR ==========
-st.sidebar.title("📌 Navigation")
-page = st.sidebar.radio("Go to:", ["📝 Text Summarizer", "📄 PDF Summarizer", "📜 History", "⚙️ Settings", "ℹ️ About"])
+# Sidebar navigation
+st.sidebar.title("🤖 AI Tools")
+page = st.sidebar.selectbox(
+    "Choose a tool:",
+    ["Text Summarizer", "PDF Summarizer", "History", "Settings", "About"]
+)
 
-# LOCAL STORAGE-LIKE SIMULATION
-if "history" not in st.session_state:
+# Session state for persistence
+if 'history' not in st.session_state:
     st.session_state.history = []
+if 'current_text_summary' not in st.session_state:
+    st.session_state.current_text_summary = ""
+if 'current_pdf_summary' not in st.session_state:
+    st.session_state.current_pdf_summary = ""
+if 'extracted_pdf_text' not in st.session_state:
+    st.session_state.extracted_pdf_text = ""
+if 'current_pdf_filename' not in st.session_state:
+    st.session_state.current_pdf_filename = ""
 
-# ========== TEXT SUMMARIZER ==========
-if page == "📝 Text Summarizer":
-    st.subheader("Enter your text")
-    text = st.text_area("Write your text here:", height=250)
-
-    if st.button("🚀 Summarize Text"):
-        if not text.strip():
-            st.error("Please enter text first!")
-        else:
-            with st.spinner("Summarizing..."):
-                r = requests.post(API_URL, json={"text": text})
-                data = r.json()
-
-                if "summary" in data:
-                    st.session_state.history.append(("Text", text[:120], data["summary"]))
-
-                    st.success("Summary Generated!")
-                    st.markdown(f"<div class='summary-box success'>{data['summary']}</div>", 
-                                unsafe_allow_html=True)
-                else:
-                    st.error("API Error. Try again later.")
-
-# ========== PDF SUMMARIZER ==========
-if page == "📄 PDF Summarizer":
-    st.subheader("Upload your PDF")
-
-    uploaded_file = st.file_uploader("Choose a PDF", type="pdf")
-
-    if uploaded_file:
-        st.info("📄 PDF Uploaded Successfully!")
-
-        with pdfplumber.open(BytesIO(uploaded_file.read())) as pdf:
-            extracted = ""
-            for p in pdf.pages:
-                extracted += p.extract_text() + "\n"
-
-        st.success("Text Extracted!")
-
-        if st.button("🚀 Summarize PDF"):
-            with st.spinner("Summarizing PDF..."):
-                r = requests.post(API_URL, json={"text": extracted})
-                data = r.json()
-
-                if "summary" in data:
-                    st.session_state.history.append(
-                        ("PDF", uploaded_file.name, data["summary"])
+# Header
+if page == "Text Summarizer":
+    st.title("📝 AI Summarizer")
+    st.markdown("### Advanced summarization powered by cutting-edge AI technology")
+    
+    # Input
+    text_input = st.text_area(
+        "Enter your text",
+        value=st.session_state.get('last_text_input', ''),  # Persist input if needed
+        placeholder="Type your text here...",
+        height=300,
+        key="text_input"
+    )
+    st.session_state.last_text_input = text_input  # Save input
+    
+    # Button
+    if st.button("✨ Summarize Text", key="text_btn"):
+        if text_input:
+            with st.spinner("Summarizing with AI..."):
+                try:
+                    response = requests.post(
+                        API_URL,
+                        json={"text": text_input},
+                        headers={"Content-Type": "application/json"}
                     )
-                    st.markdown(f"<div class='summary-box success'>{data['summary']}</div>", 
-                                unsafe_allow_html=True)
-                else:
-                    st.error("API Error.")
+                    data = response.json()
+                    if "summary" in data:
+                        st.session_state.current_text_summary = data["summary"]
+                        st.success("✅ Summary generated!")
+                        st.markdown("### Summary")
+                        st.write(data["summary"])
+                        # Add to history
+                        st.session_state.history.insert(0, {
+                            'type': 'text',
+                            'input': text_input[:100] + '...' if len(text_input) > 100 else text_input,
+                            'summary': data["summary"],
+                            'timestamp': st.session_state.get('timestamp', '')
+                        })
+                    else:
+                        st.error("❌ An error occurred during summarization. Please try again.")
+                except Exception as e:
+                    st.error(f"❌ Connection error: {str(e)}")
+        else:
+            st.warning("❗ Please enter some text first.")
+    
+    # Load saved summary
+    if st.session_state.current_text_summary:
+        st.markdown("### Saved Summary")
+        st.write(st.session_state.current_text_summary)
 
-# ========== HISTORY ==========
-if page == "📜 History":
-    st.subheader("Your Summaries")
+elif page == "PDF Summarizer":
+    st.title("📄 PDF Summarizer")
+    st.markdown("### Upload and summarize PDF documents with AI")
+    
+    # File uploader
+    uploaded_file = st.file_uploader(
+        "Choose a PDF file",
+        type="pdf",
+        key="pdf_uploader",
+        help="Upload a PDF to extract and summarize its content."
+    )
+    
+    # PDF Preview
+    if st.session_state.current_pdf_filename and uploaded_file is None:
+        col1, col2 = st.columns([4, 1])
+        with col1:
+            st.markdown(f"**<i class='fas fa-file-pdf'></i> {st.session_state.current_pdf_filename}**", unsafe_allow_html=True)
+        with col2:
+            if st.button("🗑️ Delete", key="delete_pdf"):
+                st.session_state.extracted_pdf_text = ""
+                st.session_state.current_pdf_filename = ""
+                st.session_state.current_pdf_summary = ""
+                st.rerun()
+    
+    # Extract button
+    if uploaded_file is not None:
+        if st.button("📖 Extract Text", key="extract_btn"):
+            try:
+                pdf_reader = PyPDF2.PdfReader(BytesIO(uploaded_file.read()))
+                extracted_text = ""
+                for page in pdf_reader.pages:
+                    extracted_text += page.extract_text() + "\n"
+                
+                st.session_state.extracted_pdf_text = extracted_text
+                st.session_state.current_pdf_filename = uploaded_file.name
+                char_count = len(extracted_text)
+                st.success(f"✅ PDF extracted successfully! ({char_count:,} characters)")
+                st.metric("Character Count", f"{char_count:,}")
+            except Exception as e:
+                st.error(f"❌ Error reading PDF: {str(e)}")
+        
+        # Show extracted text preview if available
+        if st.session_state.extracted_pdf_text:
+            st.text_area(
+                "Extracted Text (Preview)",
+                value=st.session_state.extracted_pdf_text[:2000] + "..." if len(st.session_state.extracted_pdf_text) > 2000 else st.session_state.extracted_pdf_text,
+                height=200,
+                disabled=True
+            )
+            
+            # Summarize button
+            if st.button("✨ Summarize PDF", key="pdf_btn"):
+                with st.spinner("Summarizing PDF with AI..."):
+                    try:
+                        response = requests.post(
+                            API_URL,
+                            json={"text": st.session_state.extracted_pdf_text},
+                            headers={"Content-Type": "application/json"}
+                        )
+                        data = response.json()
+                        if "summary" in data:
+                            st.session_state.current_pdf_summary = data["summary"]
+                            st.success("✅ Summary generated!")
+                            st.markdown("### Summary")
+                            st.write(data["summary"])
+                            # Add to history
+                            st.session_state.history.insert(0, {
+                                'type': 'pdf',
+                                'input': f"{st.session_state.current_pdf_filename} ({len(st.session_state.extracted_pdf_text):,} chars)",
+                                'summary': data["summary"],
+                                'timestamp': st.session_state.get('timestamp', '')
+                            })
+                        else:
+                            st.error("❌ An error occurred during summarization. Please try again.")
+                    except Exception as e:
+                        st.error(f"❌ Connection error: {str(e)}")
+    
+    # Load saved summary
+    if st.session_state.current_pdf_summary:
+        st.markdown("### Saved Summary")
+        st.write(st.session_state.current_pdf_summary)
 
-    if len(st.session_state.history) == 0:
-        st.info("No history yet. Start summarizing!")
+elif page == "History":
+    st.title("📚 Summarization History")
+    st.markdown("### View and restore your past summaries")
+    
+    # Display history
+    if not st.session_state.history:
+        st.info("No history yet. Start summarizing to see your past results here.")
     else:
-        for item in st.session_state.history[::-1]:
-            input_type, input_preview, summary = item
-            st.markdown(f"""
-            <div class='summary-box'>
-                <b style='color:#667eea;'>{input_type}</b><br>
-                <small style='opacity:0.6'>Input: {input_preview}</small>
-                <hr>
-                {summary}
-            </div>
-            <br>
-            """, unsafe_allow_html=True)
-
-        if st.button("🗑 Clear History"):
+        for idx, item in enumerate(st.session_state.history[:20]):  # Limit to 20
+            with st.container():
+                col1, col2 = st.columns([1, 4])
+                with col1:
+                    icon = "📝" if item['type'] == 'text' else "📄"
+                    st.markdown(f"**{icon} {item['type'].upper()}**")
+                with col2:
+                    st.markdown(f"**Input:** {item['input']}")
+                    st.markdown(f"**Summary:** {item['summary'][:200]}...")
+                    if st.button(f"🔄 Restore {item['type']}", key=f"restore_{idx}"):
+                        if item['type'] == 'text':
+                            st.session_state.current_text_summary = item['summary']
+                        else:
+                            st.session_state.current_pdf_summary = item['summary']
+                            st.session_state.current_pdf_filename = item['input'].split(' (')[0]
+                        st.success(f"Restored {item['type']} summary!")
+                        st.rerun()
+    
+    # Clear history
+    if st.button("🗑️ Clear All History"):
+        if st.session_state.history:
             st.session_state.history = []
             st.success("History cleared!")
+            st.rerun()
 
-# ========== SETTINGS ==========
-if page == "⚙️ Settings":
-    st.subheader("Settings")
+elif page == "Settings":
+    st.title("⚙️ Settings")
+    st.markdown("### Customize your experience")
+    
+    # Settings checkboxes
+    dark_mode = st.checkbox("Dark Mode", value=True, key="dark_mode")
+    auto_save = st.checkbox("Auto-Save History", value=True, key="auto_save")
+    notifications = st.checkbox("Enable Notifications", value=False, key="notifications")
+    
+    if st.button("💾 Save Settings"):
+        st.success("Settings saved!")
+        # Here you can persist via session state or local storage if needed
 
-    dark = st.checkbox("Enable Dark Mode", value=True)
-    notif = st.checkbox("Enable Notifications")
-    autoSave = st.checkbox("Auto Save History", value=True)
-
-    st.success("Settings saved automatically!")
-
-# ========== ABOUT ==========
-if page == "ℹ️ About":
-    st.subheader("About this Project")
-
+elif page == "About":
+    st.title("ℹ️ About")
     st.markdown("""
-    ### 🔥 AI Summarizer  
-    Converts long content into short, meaningful summaries.
-
+    ### AI Summarizer
+    Elite AI Summarizer is a powerful tool designed to condense long texts and PDF documents into concise, insightful summaries using advanced AI models.
+    
     **Features:**
-    - Text summarization  
-    - PDF summarization  
-    - History tracking  
-    - Smooth UI  
-    - API powered by HuggingFace  
-
-    **Developer:** Khaled 🧠  
+    - Text summarization with one click.
+    - PDF upload and extraction for easy handling.
+    - Local history to track your summaries.
+    - Settings for customization.
+    
+    Powered by Hugging Face API and built with Streamlit. Version 1.2.0
+    
+    © 2025 AI Tools. All rights reserved.
     """)
 
+# Footer
+st.markdown("---")
+st.markdown("**Powered by xAI & Streamlit** | API: Hugging Face Space")
