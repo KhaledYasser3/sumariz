@@ -1,43 +1,92 @@
-from flask import Flask, request, jsonify
-from transformers import AutoModelForSeq2SeqLM, T5Tokenizer
-import torch
+import streamlit as st
+import requests
+import pdfplumber
+from io import BytesIO
 
-app = Flask(__name__)
+API_URL = "https://khaled314-summarizer-api.hf.space/summarize"
 
-model_name = "Muhamed1223/mt5-summarizer-ar-en"
-
-# تحميل الموديل
-tokenizer = T5Tokenizer.from_pretrained(model_name, use_fast=False)
-model = AutoModelForSeq2SeqLM.from_pretrained(
-    model_name,
-    torch_dtype="auto",
-    low_cpu_mem_usage=True
+st.set_page_config(
+    page_title="AI Summarizer",
+    page_icon="🧠",
+    layout="wide",
 )
 
-@app.route("/summarize", methods=["POST"])
-def summarize():
-    data = request.get_json()
-    text = data.get("text", "")
+# ================= STYLE ==============
+st.markdown("""
+<style>
+body {
+    background: linear-gradient(135deg, #0c0c1e 0%, #1a1a2e 50%, #16213e 100%);
+}
+.main > div {
+    padding-top: 20px;
+}
+textarea {
+    background-color: #ffffff !important;
+    color: black !important;
+}
+.block-container {
+    max-width: 1200px;
+}
+.summary-box {
+    padding: 20px;
+    background: rgba(255,255,255,0.08);
+    border-radius: 16px;
+    color: white;
+    border: 1px solid rgba(255,255,255,0.1);
+}
+</style>
+""", unsafe_allow_html=True)
 
-    if not text.strip():
-        return jsonify({"error": "no text provided"}), 400
+# ============== HEADER =============
+st.markdown("<h1 style='text-align:center; color:white;'>✨ AI Text & PDF Summarizer ✨</h1>", unsafe_allow_html=True)
+st.markdown("<p style='text-align:center; color:#a8b2d1;'>Streamlit Version</p>", unsafe_allow_html=True)
 
-    inputs = tokenizer("summarize: " + text, return_tensors="pt", truncation=True)
 
-    with torch.no_grad():
-        output = model.generate(
-            **inputs,
-            max_length=150,
-            min_length=20,
-            num_beams=2
-        )
+# ============= TABS =============
+tab1, tab2 = st.tabs(["📝 Text Summarizer", "📄 PDF Summarizer"])
 
-    summary = tokenizer.decode(output[0], skip_special_tokens=True)
-    return jsonify({"summary": summary})
+# ================= TEXT SUMMARIZER ==================
+with tab1:
+    st.subheader("Enter your text")
+    text_input = st.text_area("Text", height=250, placeholder="Type your text here...")
 
-@app.route("/", methods=["GET"])
-def home():
-    return "🚀 Summarizer API is Running!"
+    if st.button("🚀 Summarize Text"):
+        if len(text_input.strip()) < 10:
+            st.error("Enter a longer text.")
+        else:
+            with st.spinner("Summarizing..."):
+                res = requests.post(API_URL, json={"text": text_input})
+                out = res.json()
 
-if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=10000)
+                if "summary" in out:
+                    st.success("Summary generated!")
+                    st.markdown(f"<div class='summary-box'>{out['summary']}</div>", unsafe_allow_html=True)
+                else:
+                    st.error("Error: API didn't return summary.")
+
+# ================= PDF SUMMARIZER ==================
+with tab2:
+    uploaded_pdf = st.file_uploader("Upload PDF File", type=["pdf"])
+
+    if uploaded_pdf:
+        st.info("PDF uploaded successfully!")
+        pdf_bytes = uploaded_pdf.read()
+
+        with pdfplumber.open(BytesIO(pdf_bytes)) as pdf:
+            extracted = ""
+            for page in pdf.pages:
+                extracted += page.extract_text() + "\n"
+
+        st.write("📄 *Text extracted! Ready to summarize.*")
+
+        if st.button("🚀 Summarize PDF"):
+            with st.spinner("Summarizing PDF..."):
+                res = requests.post(API_URL, json={"text": extracted})
+                out = res.json()
+
+                if "summary" in out:
+                    st.success("PDF Summary Generated!")
+                    st.markdown(f"<div class='summary-box'>{out['summary']}</div>", unsafe_allow_html=True)
+                else:
+                    st.error("Error summarizing PDF.")
+
