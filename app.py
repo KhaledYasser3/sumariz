@@ -2,14 +2,13 @@ import streamlit as st
 import requests
 import PyPDF2
 from io import BytesIO
-import base64
 
 # Page config
 st.set_page_config(
     page_title="AI Summarizer",
     page_icon="🤖",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="collapsed"  # Collapse sidebar since no longer needed
 )
 
 # Custom CSS to match the dark theme and animations
@@ -21,6 +20,28 @@ st.markdown("""
     }
     .stApp {
         background: linear-gradient(135deg, #0c0c1e 0%, #1a1a2e 50%, #16213e 100%);
+    }
+    .stTabs [data-baseweb="tab-list"] {
+        background: rgba(255, 255, 255, 0.05) !important;
+        border-radius: 16px !important;
+        padding: 8px !important;
+        gap: 8px !important;
+    }
+    .stTabs [data-baseweb="tab"] {
+        background: transparent !important;
+        border: none !important;
+        color: #a8b2d1 !important;
+        padding: 12px 20px !important;
+        border-radius: 12px !important;
+        transition: all 0.3s ease !important;
+    }
+    .stTabs [data-baseweb="tab"]:hover {
+        color: #ffffff !important;
+        background: rgba(102, 126, 234, 0.1) !important;
+    }
+    .stTabs [data-baseweb="tab"][aria-selected="true"] {
+        color: #667eea !important;
+        background: rgba(102, 126, 234, 0.2) !important;
     }
     .stTextArea > label {
         color: white;
@@ -95,13 +116,6 @@ st.markdown("""
 # API endpoint
 API_URL = "https://khaled314-summarizer-api.hf.space/summarize"
 
-# Sidebar navigation
-st.sidebar.title("🤖 AI Tools")
-page = st.sidebar.selectbox(
-    "Choose a tool:",
-    ["Text Summarizer", "PDF Summarizer", "History", "Settings", "About"]
-)
-
 # Session state for persistence
 if 'history' not in st.session_state:
     st.session_state.history = []
@@ -113,16 +127,19 @@ if 'extracted_pdf_text' not in st.session_state:
     st.session_state.extracted_pdf_text = ""
 if 'current_pdf_filename' not in st.session_state:
     st.session_state.current_pdf_filename = ""
+if 'last_text_input' not in st.session_state:
+    st.session_state.last_text_input = ""
 
-# Header
-if page == "Text Summarizer":
-    st.title("📝 AI Summarizer")
+# Tabs for all sections visible
+tab1, tab2, tab3, tab4, tab5 = st.tabs(["📝 Text Summarizer", "📄 PDF Summarizer", "📚 History", "⚙️ Settings", "ℹ️ About"])
+
+with tab1:
     st.markdown("### Advanced summarization powered by cutting-edge AI technology")
     
     # Input
     text_input = st.text_area(
         "Enter your text",
-        value=st.session_state.get('last_text_input', ''),  # Persist input if needed
+        value=st.session_state.last_text_input,
         placeholder="Type your text here...",
         height=300,
         key="text_input"
@@ -164,8 +181,7 @@ if page == "Text Summarizer":
         st.markdown("### Saved Summary")
         st.write(st.session_state.current_text_summary)
 
-elif page == "PDF Summarizer":
-    st.title("📄 PDF Summarizer")
+with tab2:
     st.markdown("### Upload and summarize PDF documents with AI")
     
     # File uploader
@@ -246,8 +262,7 @@ elif page == "PDF Summarizer":
         st.markdown("### Saved Summary")
         st.write(st.session_state.current_pdf_summary)
 
-elif page == "History":
-    st.title("📚 Summarization History")
+with tab3:
     st.markdown("### View and restore your past summaries")
     
     # Display history
@@ -279,8 +294,7 @@ elif page == "History":
             st.success("History cleared!")
             st.rerun()
 
-elif page == "Settings":
-    st.title("⚙️ Settings")
+with tab4:
     st.markdown("### Customize your experience")
     
     # Settings checkboxes
@@ -292,8 +306,7 @@ elif page == "Settings":
         st.success("Settings saved!")
         # Here you can persist via session state or local storage if needed
 
-elif page == "About":
-    st.title("ℹ️ About")
+with tab5:
     st.markdown("""
     ### AI Summarizer
     Elite AI Summarizer is a powerful tool designed to condense long texts and PDF documents into concise, insightful summaries using advanced AI models.
